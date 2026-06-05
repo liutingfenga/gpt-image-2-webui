@@ -1,0 +1,12 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.3",
+  "base_commit_sha": "58c45c65b79b6c5ffc9d950898d0b1716b167267",
+  "prompts": {},
+  "humans": {
+    "h_865a6b585a3553": {
+      "author": "liutingfenga <1668464290@qq.com>"
+    }
+  }
+}
