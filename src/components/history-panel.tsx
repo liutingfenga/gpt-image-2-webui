@@ -70,6 +70,7 @@ function HistoryPanelImpl({
 }: HistoryPanelProps) {
     const { language, t } = useI18n();
     const [isTotalCostDialogOpen, setIsTotalCostDialogOpen] = React.useState(false);
+    const [copiedPromptKey, setCopiedPromptKey] = React.useState<number | null>(null);
     const [now, setNow] = React.useState(() => Date.now());
 
     React.useEffect(() => {
@@ -234,6 +235,7 @@ function HistoryPanelImpl({
                                 }));
                             const firstPreview = imagePreviews[0];
                             const hiddenImageCount = Math.max(0, imageCount - imagePreviews.length);
+                            const promptText = item.prompt || t('history.noPrompt');
 
                             return (
                                 <article
@@ -246,7 +248,7 @@ function HistoryPanelImpl({
                                             className='min-w-0 flex-1 text-left'
                                             aria-label={t('history.viewBatchAria', { date: generatedDate })}>
                                             <p className='truncate text-sm font-medium text-white/90'>
-                                                {item.prompt || t('history.noPrompt')}
+                                                {promptText}
                                             </p>
                                             <p className='mt-0.5 truncate text-[11px] text-white/45'>{generatedDate}</p>
                                         </button>
@@ -351,13 +353,37 @@ function HistoryPanelImpl({
                                     </div>
 
                                     <div className='mt-2 flex items-center gap-1.5'>
-                                        <Button
-                                            asChild
-                                            variant='outline'
-                                            size='sm'
-                                            className='h-7 flex-1 border-white/20 px-2 py-1 text-xs text-white/70 hover:bg-white/10 hover:text-white'>
-                                            <Link href={detailHref}>{t('history.showDetails')}</Link>
-                                        </Button>
+                                        <div className='flex flex-1 items-center gap-1.5'>
+                                            <Button
+                                                type='button'
+                                                variant='outline'
+                                                size='sm'
+                                                className='h-7 flex-1 cursor-pointer border-white/20 px-2 py-1 text-xs text-white/70 hover:bg-white/10 hover:text-white'
+                                                onClick={async () => {
+                                                    try {
+                                                        await navigator.clipboard.writeText(promptText);
+                                                        setCopiedPromptKey(item.timestamp);
+                                                        window.setTimeout(() => {
+                                                            setCopiedPromptKey((current) =>
+                                                                current === item.timestamp ? null : current
+                                                            );
+                                                        }, 1500);
+                                                    } catch (error) {
+                                                        console.error('Failed to copy prompt:', error);
+                                                    }
+                                                }}>
+                                                {copiedPromptKey === item.timestamp
+                                                    ? t('common.copied')
+                                                    : t('history.copyPrompt')}
+                                            </Button>
+                                            <Button
+                                                asChild
+                                                variant='outline'
+                                                size='sm'
+                                                className='h-7 flex-1 border-white/20 px-2 py-1 text-xs text-white/70 hover:bg-white/10 hover:text-white'>
+                                                <Link href={detailHref}>{t('history.showDetails')}</Link>
+                                            </Button>
+                                        </div>
                                         {firstPreview?.src && firstImage && (
                                             <Button
                                                 asChild
