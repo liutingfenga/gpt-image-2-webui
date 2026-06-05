@@ -15,11 +15,13 @@ import {
     DialogFooter,
     DialogClose
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { formatUsdCny, USD_TO_CNY_RATE } from '@/lib/cost-utils';
-import { formatOptionLabel, useI18n } from '@/lib/i18n';
+import { formatOptionLabel, useI18n, type TranslationKey } from '@/lib/i18n';
 import { getServerImageExpiryStatus } from '@/lib/image-retention';
 import { cn } from '@/lib/utils';
 import {
+    ChevronDown,
     Clock,
     Layers,
     Pencil,
@@ -28,7 +30,8 @@ import {
     Database,
     FileImage,
     Trash2,
-    Download
+    Download,
+    X
 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -56,6 +59,138 @@ const formatDuration = (ms: number): string => {
 
 const visibleHistoryImages = 8;
 
+type DateFilterPreset =
+    | 'all'
+    | 'today'
+    | 'last24Hours'
+    | 'last7Days'
+    | 'last14Days'
+    | 'last30Days'
+    | 'thisMonth'
+    | 'lastMonth'
+    | 'custom';
+
+type DateFilterRange = {
+    start?: number;
+    end?: number;
+};
+
+const dateFilterOptions: Array<{ preset: Exclude<DateFilterPreset, 'custom'>; labelKey: TranslationKey }> = [
+    { preset: 'all', labelKey: 'history.dateFilterAll' },
+    { preset: 'today', labelKey: 'history.dateFilterToday' },
+    { preset: 'last24Hours', labelKey: 'history.dateFilterLast24Hours' },
+    { preset: 'last7Days', labelKey: 'history.dateFilterLast7Days' },
+    { preset: 'last14Days', labelKey: 'history.dateFilterLast14Days' },
+    { preset: 'last30Days', labelKey: 'history.dateFilterLast30Days' },
+    { preset: 'thisMonth', labelKey: 'history.dateFilterThisMonth' },
+    { preset: 'lastMonth', labelKey: 'history.dateFilterLastMonth' }
+];
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+const addLocalDays = (date: Date, days: number): Date => {
+    const nextDate = new Date(date);
+    nextDate.setDate(nextDate.getDate() + days);
+    return nextDate;
+};
+
+const startOfLocalDay = (date: Date): number => {
+    const nextDate = new Date(date);
+    nextDate.setHours(0, 0, 0, 0);
+    return nextDate.getTime();
+};
+
+const endOfLocalDay = (date: Date): number => {
+    const nextDate = new Date(date);
+    nextDate.setHours(23, 59, 59, 999);
+    return nextDate.getTime();
+};
+
+const parseDateInputValue = (value: string): Date | null => {
+    const [yearText, monthText, dayText] = value.split('-');
+    const year = Number(yearText);
+    const month = Number(monthText);
+    const day = Number(dayText);
+
+    if (!year || !month || !day) {
+        return null;
+    }
+
+    const date = new Date(year, month - 1, day);
+
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+        return null;
+    }
+
+    return date;
+};
+
+const getDateFilterRange = (
+    preset: DateFilterPreset,
+    nowMs: number,
+    customStartDate: string,
+    customEndDate: string
+): DateFilterRange | null => {
+    const nowDate = new Date(nowMs);
+
+    switch (preset) {
+        case 'today':
+            return {
+                start: startOfLocalDay(nowDate),
+                end: endOfLocalDay(nowDate)
+            };
+        case 'last24Hours':
+            return {
+                start: nowMs - dayMs,
+                end: nowMs
+            };
+        case 'last7Days':
+            return {
+                start: startOfLocalDay(addLocalDays(nowDate, -6)),
+                end: endOfLocalDay(nowDate)
+            };
+        case 'last14Days':
+            return {
+                start: startOfLocalDay(addLocalDays(nowDate, -13)),
+                end: endOfLocalDay(nowDate)
+            };
+        case 'last30Days':
+            return {
+                start: startOfLocalDay(addLocalDays(nowDate, -29)),
+                end: endOfLocalDay(nowDate)
+            };
+        case 'thisMonth':
+            return {
+                start: new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime(),
+                end: endOfLocalDay(nowDate)
+            };
+        case 'lastMonth': {
+            const start = new Date(nowDate.getFullYear(), nowDate.getMonth() - 1, 1);
+            const end = new Date(nowDate.getFullYear(), nowDate.getMonth(), 0);
+            return {
+                start: start.getTime(),
+                end: endOfLocalDay(end)
+            };
+        }
+        case 'custom': {
+            const startDate = parseDateInputValue(customStartDate);
+            const endDate = parseDateInputValue(customEndDate);
+
+            if (!startDate && !endDate) {
+                return null;
+            }
+
+            return {
+                start: startDate ? startOfLocalDay(startDate) : undefined,
+                end: endDate ? endOfLocalDay(endDate) : undefined
+            };
+        }
+        case 'all':
+        default:
+            return null;
+    }
+};
+
 function HistoryPanelImpl({
     history,
     onSelectImage,
@@ -71,6 +206,10 @@ function HistoryPanelImpl({
     const { language, t } = useI18n();
     const [isTotalCostDialogOpen, setIsTotalCostDialogOpen] = React.useState(false);
     const [now, setNow] = React.useState(() => Date.now());
+    const [dateFilterPreset, setDateFilterPreset] = React.useState<DateFilterPreset>('all');
+    const [customStartDate, setCustomStartDate] = React.useState('');
+    const [customEndDate, setCustomEndDate] = React.useState('');
+    const [isDateFilterExpanded, setIsDateFilterExpanded] = React.useState(false);
 
     React.useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -91,6 +230,63 @@ function HistoryPanelImpl({
     }, [history]);
 
     const averageCost = totalImages > 0 ? totalCost / totalImages : 0;
+    const dateFilterRange = React.useMemo(
+        () => getDateFilterRange(dateFilterPreset, now, customStartDate, customEndDate),
+        [customEndDate, customStartDate, dateFilterPreset, now]
+    );
+    const filteredHistory = React.useMemo(() => {
+        if (!dateFilterRange) {
+            return history;
+        }
+
+        return history.filter((item) => {
+            if (dateFilterRange.start !== undefined && item.timestamp < dateFilterRange.start) {
+                return false;
+            }
+
+            if (dateFilterRange.end !== undefined && item.timestamp > dateFilterRange.end) {
+                return false;
+            }
+
+            return true;
+        });
+    }, [dateFilterRange, history]);
+    const isDateFilterActive = dateFilterRange !== null;
+    const activeDateFilterOption = dateFilterOptions.find((option) => option.preset === dateFilterPreset);
+    const activeDateFilterLabel =
+        dateFilterPreset === 'custom'
+            ? t('history.dateFilterCustom')
+            : t(activeDateFilterOption?.labelKey ?? 'history.dateFilterAll');
+
+    const handleDateFilterPresetChange = (preset: Exclude<DateFilterPreset, 'custom'>) => {
+        setDateFilterPreset(preset);
+        setCustomStartDate('');
+        setCustomEndDate('');
+    };
+
+    const handleCustomStartDateChange = (value: string) => {
+        setDateFilterPreset(value || customEndDate ? 'custom' : 'all');
+        setCustomStartDate(value);
+
+        if (value && customEndDate && value > customEndDate) {
+            setCustomEndDate(value);
+        }
+    };
+
+    const handleCustomEndDateChange = (value: string) => {
+        setDateFilterPreset(value || customStartDate ? 'custom' : 'all');
+        setCustomEndDate(value);
+
+        if (value && customStartDate && value < customStartDate) {
+            setCustomStartDate(value);
+        }
+    };
+
+    const resetDateFilter = () => {
+        setDateFilterPreset('all');
+        setCustomStartDate('');
+        setCustomEndDate('');
+    };
 
     return (
         <Card className='flex h-full w-full flex-col overflow-hidden rounded-lg border border-white/10 bg-black'>
@@ -208,14 +404,128 @@ function HistoryPanelImpl({
                     </Button>
                 )}
             </CardHeader>
+            {history.length > 0 && (
+                <div className='border-b border-white/10 p-2'>
+                    <div className='rounded-lg border border-white/10 bg-black/95'>
+                        <div className='relative'>
+                            <button
+                                type='button'
+                                onClick={() => setIsDateFilterExpanded((isExpanded) => !isExpanded)}
+                                className='flex h-9 w-full min-w-0 items-center justify-between gap-3 rounded-lg px-3 pr-10 text-left text-sm leading-none text-white transition-colors hover:bg-white/5 focus:ring-2 focus:ring-white/50 focus:outline-none'
+                                aria-expanded={isDateFilterExpanded}
+                                aria-controls='history-date-filter-controls'>
+                                <span className='flex min-w-0 items-center gap-2'>
+                                    <ChevronDown
+                                        className={cn(
+                                            'h-4 w-4 shrink-0 transition-transform',
+                                            isDateFilterExpanded && 'rotate-180'
+                                        )}
+                                    />
+                                    <span className='shrink-0 font-medium'>{t('history.dateFilter')}</span>
+                                    {isDateFilterActive && (
+                                        <span className='inline-flex h-5 max-w-[88px] items-center truncate rounded border border-white/10 bg-white/[0.03] px-1.5 text-[11px] leading-none text-white/60'>
+                                            {activeDateFilterLabel}
+                                        </span>
+                                    )}
+                                </span>
+                                <span className='shrink-0 text-xs leading-none text-white/45'>
+                                    {t('history.filteredCount', {
+                                        count: filteredHistory.length.toLocaleString()
+                                    })}
+                                </span>
+                            </button>
+                            <Button
+                                type='button'
+                                variant='ghost'
+                                size='icon'
+                                onClick={resetDateFilter}
+                                tabIndex={isDateFilterActive ? undefined : -1}
+                                className={cn(
+                                    'absolute top-1/2 right-1 h-7 w-7 -translate-y-1/2 rounded-md text-white/55 hover:bg-white/10 hover:text-white',
+                                    !isDateFilterActive && 'pointer-events-none invisible'
+                                )}
+                                aria-hidden={!isDateFilterActive}
+                                aria-label={t('history.resetDateFilter')}>
+                                <X className='h-3.5 w-3.5' />
+                            </Button>
+                        </div>
+                        {isDateFilterExpanded && (
+                            <div id='history-date-filter-controls' className='border-t border-white/10 p-2.5'>
+                                <div className='flex flex-wrap gap-1'>
+                                    {dateFilterOptions.map(({ preset, labelKey }) => {
+                                        const isActive = dateFilterPreset === preset;
+
+                                        return (
+                                            <button
+                                                key={preset}
+                                                type='button'
+                                                onClick={() => handleDateFilterPresetChange(preset)}
+                                                className={cn(
+                                                    'h-6 rounded border px-1.5 text-[11px] font-medium transition-colors focus:ring-2 focus:ring-white/50 focus:outline-none',
+                                                    isActive
+                                                        ? 'border-white bg-white text-black'
+                                                        : 'border-white/10 bg-white/[0.03] text-white/60 hover:border-white/20 hover:bg-white/10 hover:text-white'
+                                                )}>
+                                                {t(labelKey)}
+                                            </button>
+                                        );
+                                    })}
+                                    {dateFilterPreset === 'custom' && (
+                                        <span className='inline-flex h-6 items-center rounded border border-white/20 bg-white/[0.03] px-1.5 text-[11px] font-medium text-white/80'>
+                                            {t('history.dateFilterCustom')}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className='mt-2 flex flex-wrap items-end gap-2'>
+                                    <label className='w-[126px] flex-none space-y-1'>
+                                        <span className='text-[11px] text-white/45'>{t('history.startDate')}</span>
+                                        <Input
+                                            type='date'
+                                            value={customStartDate}
+                                            max={customEndDate || undefined}
+                                            onChange={(event) => handleCustomStartDateChange(event.target.value)}
+                                            aria-label={t('history.startDate')}
+                                            className='h-7 w-full rounded-md border-white/15 bg-white/[0.03] px-1.5 text-[11px] text-white/80 [color-scheme:light] focus:border-white/50 focus:ring-white/50 dark:[color-scheme:dark]'
+                                        />
+                                    </label>
+                                    <label className='w-[126px] flex-none space-y-1'>
+                                        <span className='text-[11px] text-white/45'>{t('history.endDate')}</span>
+                                        <Input
+                                            type='date'
+                                            value={customEndDate}
+                                            min={customStartDate || undefined}
+                                            onChange={(event) => handleCustomEndDateChange(event.target.value)}
+                                            aria-label={t('history.endDate')}
+                                            className='h-7 w-full rounded-md border-white/15 bg-white/[0.03] px-1.5 text-[11px] text-white/80 [color-scheme:light] focus:border-white/50 focus:ring-white/50 dark:[color-scheme:dark]'
+                                        />
+                                    </label>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
             <CardContent className='min-h-0 flex-1 overflow-y-auto p-2'>
                 {history.length === 0 ? (
                     <div className='flex h-full items-center justify-center text-white/40'>
                         <p>{t('history.generatedImagesWillAppear')}</p>
                     </div>
+                ) : filteredHistory.length === 0 ? (
+                    <div className='flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-white/45'>
+                        <p className='text-sm'>{t('history.noFilteredResults')}</p>
+                        <Button
+                            type='button'
+                            variant='ghost'
+                            size='sm'
+                            onClick={resetDateFilter}
+                            className='h-8 rounded-md px-2 text-xs text-white/60 hover:bg-white/10 hover:text-white'>
+                            <X className='h-3.5 w-3.5' />
+                            {t('history.resetDateFilter')}
+                        </Button>
+                    </div>
                 ) : (
                     <div className='space-y-2'>
-                        {[...history].map((item) => {
+                        {filteredHistory.map((item) => {
                             const firstImage = item.images?.[0];
                             const imageCount = item.images?.length ?? 0;
                             const itemKey = item.timestamp;
