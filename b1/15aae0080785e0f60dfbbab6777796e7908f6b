@@ -1,0 +1,26 @@
+src/lib/i18n.tsx
+  s_ac78f73f1f2250::t_cac33d9623e555 251
+  s_ac78f73f1f2250::t_95714d60ab0676 584
+src/components/history-panel.tsx
+  s_ac78f73f1f2250::t_06d5371ec43898 238
+  s_ac78f73f1f2250::t_1135a4e225e4a3 356-360,362-386
+  s_ac78f73f1f2250::t_3bae2a5606c943 73
+  s_ac78f73f1f2250::t_93feaf14ef503a 361
+  s_ac78f73f1f2250::t_1bfeb4cba035e1 251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.3",
+  "base_commit_sha": "b115aae0080785e0f60dfbbab6777796e7908f6b",
+  "prompts": {},
+  "sessions": {
+    "s_ac78f73f1f2250": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "98812326-a6a1-4887-8a77-0d7957b09f95",
+        "model": "composer-2.5"
+      },
+      "human_author": "liutingfenga <1668464290@qq.com>"
+    }
+  }
+}
